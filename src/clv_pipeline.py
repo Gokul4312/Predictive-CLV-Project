@@ -26,6 +26,9 @@ def generate_mock_data():
         'InvoiceDate': dates,
         'Sales': np.round(sales, 2)
     })
+    
+    # Clean datetime conversion to prevent parsing issues
+    df['InvoiceDate'] = pd.to_datetime(df['InvoiceDate'])
     return df
 
 # ==========================================
@@ -58,17 +61,20 @@ def train_predictive_clv(df):
     """Builds the statistical models to predict future transactions and value."""
     print("\n🔮 Training Predictive CLV Models...")
     
+    # Convert max date to string format for lifetimes package compatibility
+    max_date_str = df['InvoiceDate'].max().strftime('%Y-%m-%d')
+    
     # RFM Summary for Lifetimes package
     rfm = summary_data_from_transaction_data(
         df, 'CustomerID', 'InvoiceDate', monetary_value_col='Sales',
-        observation_period_end=df['InvoiceDate'].max()
+        observation_period_end=max_date_str
     )
     
     # Filter out users with no repeat purchases for Gamma-Gamma requirement
     returning_customers = rfm[rfm['frequency'] > 0]
     
-    # 1. Fit BG/NBD Model (Frequency/Recency)
-    bgf = BetaGeoFitter(penalization_value=0.01)
+    # 1. Fit BG/NBD Model (Frequency/Recency) with updated penalizer argument
+    bgf = BetaGeoFitter(penalizer_coef=0.01)
     bgf.fit(rfm['frequency'], rfm['recency'], rfm['T'])
     
     # Predict purchases for next 90 days
@@ -76,8 +82,8 @@ def train_predictive_clv(df):
         90, rfm['frequency'], rfm['recency'], rfm['T']
     )
     
-    # 2. Fit Gamma-Gamma Model (Monetary Value)
-    ggf = GammaGammaFitter(penalization_value=0.01)
+    # 2. Fit Gamma-Gamma Model (Monetary Value) with updated penalizer argument
+    ggf = GammaGammaFitter(penalizer_coef=0.01)
     ggf.fit(returning_customers['frequency'], returning_customers['monetary_value'])
     
     # Predict expected average profit
